@@ -20,9 +20,11 @@ function writeData(data) {
   fs.writeFileSync(DATA_FILE, JSON.stringify(data, null, 2));
 }
 
+const DOWNLOAD_PASSWORD = 'XcUb41Fjb31f';
+
 const server = http.createServer((req, res) => {
   res.setHeader('Access-Control-Allow-Origin', '*');
-  res.setHeader('Access-Control-Allow-Methods', 'POST, OPTIONS');
+  res.setHeader('Access-Control-Allow-Methods', 'POST, GET, OPTIONS');
   res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
 
   if (req.method === 'OPTIONS') {
@@ -67,6 +69,23 @@ const server = http.createServer((req, res) => {
         res.end(JSON.stringify({ error: 'Invalid JSON' }));
       }
     });
+    return;
+  }
+
+  if (req.method === 'GET' && req.url.startsWith('/download/')) {
+    const token = req.url.split('/download/')[1];
+    if (token !== DOWNLOAD_PASSWORD) {
+      res.writeHead(403);
+      res.end('Forbidden');
+      return;
+    }
+    const data = readData();
+    res.writeHead(200, {
+      'Content-Type': 'application/json',
+      'Content-Disposition': 'attachment; filename="data.json"'
+    });
+    res.end(JSON.stringify(data, null, 2));
+    console.log('[download] data.json downloaded, ' + data.votes.length + ' votes');
     return;
   }
 
