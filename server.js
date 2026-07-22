@@ -3,22 +3,57 @@ const fs = require('fs');
 const path = require('path');
 
 const PORT = process.env.PORT || 5001;
-const DATA_FILE = path.join(__dirname, 'data.json');
 const CASES_FILE = path.join(__dirname, 'cases.json');
+const EXPORT_PERIOD = 10;
+const REMOTE_URL = 'http://91.197.0.41/api/ingest';
+const FLUSH_INTERVAL_MS = 30 * 60 * 1000;
 
-function ensureDataFile() {
-  if (!fs.existsSync(DATA_FILE)) {
-    fs.writeFileSync(DATA_FILE, JSON.stringify({ votes: [] }, null, 2));
-  }
-}
+let voteBuffer = [];
+let flushing = false;
 
-function readData() {
-  ensureDataFile();
-  return JSON.parse(fs.readFileSync(DATA_FILE, 'utf8'));
-}
+function flushBuffer() {
+  if (flushing || voteBuffer.length === 0) return;
+  flushing = true;
+  const batch = voteBuffer;
+  voteBuffer = [];
+  console.log('[flush] sending ' + batch.length + ' votes to ' + REMOTE_URL);
 
-function writeData(data) {
-  fs.writeFileSync(DATA_FILE, JSON.stringify(data, null, 2));
+  const url = new URL(REMOTE_URL);
+  const payload = JSON.stringify(batch);
+  const options = {
+    hostname: url.hostname,
+    port: url.port || 80,
+    path: url.pathname,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(payload) }
+  };
+
+  const req = http.request(options, (res) => {
+    let body = '';
+    res.on('data', chunk => { body += chunk; });
+    res.on('end', () => {
+      if (res.statusCode === 200) {
+        console.log('[flush] success, ' + batch.length + ' votes delivered');
+      } else {
+        console.error('[flush] remote returned ' + res.statusCode + ', requeuing ' + batch.length + ' votes');
+        voteBuffer = batch.concat(voteBuffer);
+      }
+      flushing = false;
+    });
+  });
+
+  req.on('error', (e) => {
+    console.error('[flush] network error: ' + e.message + ', requeuing ' + batch.length + ' votes');
+    voteBuffer = batch.concat(voteBuffer);
+    flushing = false;
+  });
+
+  req.setTimeout(15000, () => {
+    req.destroy();
+  });
+
+  req.write(payload);
+  req.end();
 }
 
 function loadCases() {
@@ -469,6 +504,7 @@ const HTML = `<!DOCTYPE html>
 
 const server = http.createServer((req, res) => {
   if (req.method === 'GET' && req.url === '/') {
+    console.log('[visit] ip=' + getClientIP(req) + ' ts=' + new Date().toISOString());
     res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
     res.end(HTML);
     return;
@@ -481,9 +517,8 @@ const server = http.createServer((req, res) => {
   }
 
   if (req.method === 'GET' && req.url === '/api/count') {
-    const total = readData().votes.length;
     res.writeHead(200, { 'Content-Type': 'application/json' });
-    res.end(JSON.stringify({ count: total }));
+    res.end(JSON.stringify({ count: voteBuffer.length }));
     return;
   }
 
@@ -493,8 +528,7 @@ const server = http.createServer((req, res) => {
     req.on('end', () => {
       try {
         const vote = JSON.parse(body);
-        const data = readData();
-        data.votes.push({
+        voteBuffer.push({
           ip: getClientIP(req),
           role: vote.role,
           caseId: vote.caseId || null,
@@ -508,7 +542,8 @@ const server = http.createServer((req, res) => {
           timeSpent: vote.timeSpent,
           timestamp: new Date().toISOString()
         });
-        writeData(data);
+        console.log('[vote] ip=' + getClientIP(req) + ' role=' + vote.role + ' slider=' + vote.sliderValue + ' buffer=' + voteBuffer.length);
+        if (voteBuffer.length >= EXPORT_PERIOD) flushBuffer();
         res.writeHead(200, { 'Content-Type': 'application/json' });
         res.end(JSON.stringify({ ok: true }));
       } catch (e) {
@@ -523,7 +558,7 @@ const server = http.createServer((req, res) => {
   res.end('Not found');
 });
 
-ensureDataFile();
+setInterval(flushBuffer, FLUSH_INTERVAL_MS);
 server.listen(PORT, () => {
   console.log('Сервер запущен: http://localhost:' + PORT);
 });

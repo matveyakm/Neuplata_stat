@@ -1,0 +1,32 @@
+{
+  "votes": [
+    {
+      "ip": "::1",
+      "role": "dk",
+      "caseId": null,
+      "priority": 0,
+      "S": 1589,
+      "T": 3,
+      "k": false,
+      "f": 2,
+      "abroad": 0,
+      "sliderValue": 2.1,
+      "timeSpent": 6,
+      "timestamp": "2026-07-22T07:22:19.155Z"
+    },
+    {
+      "ip": "::1",
+      "role": "dk",
+      "caseId": null,
+      "priority": 0,
+      "S": 1767,
+      "T": 5,
+      "k": true,
+      "f": 0,
+      "abroad": 0,
+      "sliderValue": 1.5,
+      "timeSpent": 742,
+      "timestamp": "2026-07-22T07:34:42.559Z"
+    }
+  ]
+}
